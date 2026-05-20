@@ -1,0 +1,108 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <title>Multiplayer Cyber Runner</title>
+    <style>
+        body { margin: 0; background: #03030c; color: white; font-family: sans-serif; display: flex; justify-content: center; align-items: center; height: 100vh; }
+        canvas { background: #070714; border: 2px solid #00f0ff; display: block; }
+        #info { position: absolute; top: 10px; color: #00f0ff; font-weight: bold; }
+    </style>
+    <!-- This links your game directly to your Node.js Server -->
+    <script src="/socket.io/socket.io.js"></script>
+</head>
+<body>
+
+<div id="info">MULTIPLAYER LOBBY: WASD/Arrows to Jump. Open a 2nd tab to see Player 2!</div>
+<canvas id="gameCanvas" width="800" height="400"></canvas>
+
+<script>
+    const socket = io();
+    const canvas = document.getElementById("gameCanvas");
+    const ctx = canvas.getContext("2d");
+
+    const floorY = 330;
+    const gravity = 0.6;
+    
+    // Local player setup
+    let localPlayer = {
+        y: floorY - 45,
+        width: 24,
+        height: 45,
+        vy: 0,
+        jumpForce: -12,
+        isGrounded: true,
+        skinColor: '#' + Math.floor(Math.random()*16777215).toString(16) // Random color for fun
+    };
+
+    let allActivePlayers = {};
+
+    // Listen for data updates coming from the Node server
+    socket.on('updatePlayers', (serverPlayers) => {
+        allActivePlayers = serverPlayers;
+    });
+
+    // Control listener
+    window.addEventListener("keydown", (e) => {
+        if ((e.code === "Space" || e.code === "KeyW" || e.code === "ArrowUp") && localPlayer.isGrounded) {
+            localPlayer.vy = localPlayer.jumpForce;
+            localPlayer.isGrounded = false;
+        }
+    });
+
+    function update() {
+        // Physics Engine loop
+        localPlayer.vy += gravity;
+        localPlayer.y += localPlayer.vy;
+
+        if (localPlayer.y >= floorY - localPlayer.height) {
+            localPlayer.y = floorY - localPlayer.height;
+            localPlayer.vy = 0;
+            localPlayer.isGrounded = true;
+        }
+
+        // IMPORTANT: Tell the server your new coordinates 60 times a second
+        socket.emit('playerMove', {
+            y: localPlayer.y,
+            skinColor: localPlayer.skinColor
+        });
+    }
+
+    function draw() {
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+        // Draw Floor
+        ctx.fillStyle = "#ff0055";
+        ctx.fillRect(0, floorY, canvas.width, 4);
+
+        // Render every player stored on the server
+        Object.keys(allActivePlayers).forEach((id) => {
+            let pData = allActivePlayers[id];
+            
+            // If it's us, draw our local calculations. If it's a teammate, draw their sync coordinates
+            let drawY = (id === socket.id) ? localPlayer.y : pData.y;
+            let color = (id === socket.id) ? localPlayer.skinColor : pData.skinColor;
+            
+            // Adjust X offset slightly per player so they don't spawn perfectly inside each other
+            let drawX = (id === socket.id) ? 150 : 200;
+
+            ctx.fillStyle = color;
+            ctx.fillRect(drawX, drawY, localPlayer.width, localPlayer.height);
+            
+            // Draw tag overhead
+            ctx.fillStyle = "#fff";
+            ctx.font = "10px sans-serif";
+            ctx.fillText(id === socket.id ? "YOU" : "PLAYER 2", drawX - 5, drawY - 10);
+        });
+    }
+
+    function gameLoop() {
+        update();
+        draw();
+        requestAnimationFrame(gameLoop);
+    }
+
+    gameLoop();
+</script>
+</body>
+</html>
